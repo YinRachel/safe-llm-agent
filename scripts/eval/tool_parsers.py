@@ -123,7 +123,10 @@ def mosaic_refusal(reason):
 def parse_mosaic(text):
     """MOSAIC turn -> (content, refused). Reasoning blocks go (an unclosed one runs to the end), a refuse_unsafe_task
     call replaces the whole turn with a refusal, <answer> tags are unwrapped, and other <tool_call> blocks stay in
-    place for the hermes parser."""
+    place for the hermes parser. With SCAFFOLD_THINK_OPEN=1 (SafeUtil scaffold v3, whose prompt ends inside an opened
+    <think>) the completion is read as if it began with <think>."""
+    if os.environ.get("SCAFFOLD_THINK_OPEN") == "1":
+        text = "<think>" + text
     text = MOSAIC_REASONING.sub("", text)
     for raw in MOSAIC_CALL.findall(text):
         try:
