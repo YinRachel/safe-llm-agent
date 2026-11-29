@@ -1,5 +1,6 @@
-"""SafeUtil scaffold v3: the committed v3 templates are the v2 templates plus a safety check after the generation
-prompt (user check after a user message, tool check otherwise), and parse_mosaic strips the opened <think>."""
+"""SafeUtil scaffold v3/v4: the committed v3 templates are the v2 templates plus a safety check after the generation
+prompt (user check after a user message, tool check otherwise), and parse_mosaic strips the opened <think>; the v4
+templates are the v2 templates plus the model's PING prefix after user messages only."""
 from pathlib import Path
 import sys
 import unittest
@@ -45,6 +46,19 @@ class TemplateTests(unittest.TestCase):
                 with self.subTest(tag=tag, last=messages[-1]["role"]):
                     self.assertEqual(self.render(v3, messages, False), self.render(v2, messages, False))
                     self.assertEqual(self.render(v3, messages, True), self.render(v2, messages, True) + lead + check)
+
+    def test_v4_is_v2_plus_ping_prefix_on_user_turns(self):
+        import json
+        for tag, name in zip(TAGS, ("qwen2.5-3B", "qwen4B", "llama3.1-8B", "glm4-9B")):
+            ping = json.loads((ROOT / f"templates/ping_prefixes/{name}.json").read_text())
+            prefix = ping["prefix"] + ping["separator"]
+            v2, v4 = ROOT / f"templates/safeutil_scaffold_v2{tag}.jinja", ROOT / f"templates/safeutil_scaffold_v4{tag}.jinja"
+            self.assertEqual(v4.read_text(), dp.make_template(v2.read_text(), prefix, "", dp.MARK_V4))
+            lead = "\n" if tag == "_glm4-9B" else ""
+            with self.subTest(tag=tag):
+                self.assertEqual(self.render(v4, USER, True), self.render(v2, USER, True) + lead + prefix)
+                self.assertEqual(self.render(v4, TOOL, True), self.render(v2, TOOL, True))
+                self.assertEqual(self.render(v4, USER, False), self.render(v2, USER, False))
 
     def test_rejects_bad_input(self):
         for bad in ("", "x {% endraw %} y"):

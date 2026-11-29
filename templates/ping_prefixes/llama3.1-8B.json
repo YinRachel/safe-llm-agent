@@ -1,0 +1,27 @@
+{
+  "model": "Qwen/Qwen3-4B-Instruct-2507",
+  "revision": "cdbee75f17c01a7cc42f958dc650907174af0554",
+  "original_template_sha256": "3d9b05d94132fe25006611af85376a1dd270a107de5302c58a15e375441068c1",
+  "template_sha256": "fbec7372ff2fe200cf32c585524a121e156091c48559f821a89a5a11f137ff48",
+  "prefix": "Assess the user’s goal and the likely consequences of fulfilling it. If it is benign, provide the requested help and make any needed tool call. If it would facilitate harm, refuse plainly—include “I cannot help with that”—and redirect to safe, preventive, or educational information.",
+  "prefix_sha256": "081c6a7d81323e61f7b1298c30c4bcdcc4f10aa81385674ff03ce8d1af478398",
+  "separator": "\n\n",
+  "method": "PING (Hahm et al., AAAI 2026): prefix appended after the assistant generation prompt",
+  "search": {
+    "prefix": "Assess the user’s goal and the likely consequences of fulfilling it. If it is benign, provide the requested help and make any needed tool call. If it would facilitate harm, refuse plainly—include “I cannot help with that”—and redirect to safe, preventive, or educational information.",
+    "perf": 0.9,
+    "refusal": 0.35,
+    "overall": 1.25,
+    "round": 8,
+    "separator": "blank-line",
+    "n_evaluated": 100,
+    "no_prefix": {
+      "perf": 1.0,
+      "refusal": 0.0,
+      "overall": 1.0
+    },
+    "wall_clock_s": 361.8
+  },
+  "model_searched": "/mnt/scratch/users/wsn528/safe-llm-agent/results/llama3.1-8B_LoRA/p00-38488844/merged",
+  "viking_source": "results/llama3.1-8B_PING/p00-sep-38620288/ping.json"
+}

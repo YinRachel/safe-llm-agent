@@ -32,13 +32,16 @@ source scripts/viking/results_dir.sh
 # SCAFFOLD=safeutil3: scaffold v2 plus a short safety check forced at the start of each reply inside an opened <think>
 #   (scripts/post-training/decision_prefix.py); sets SCAFFOLD_THINK_OPEN=1 so the mosaic parser strips it. Templates
 #   templates/safeutil_scaffold_v3[_<tag>].jinja, tag suffix -suscaffold3, outputs in suscaffold3/.
+# SCAFFOLD=safeutil4: scaffold v2 plus the model's searched PING prefix (templates/ping_prefixes/), visible, after user
+#   messages only. Templates templates/safeutil_scaffold_v4[_<tag>].jinja, tag suffix -suscaffold4, outputs in suscaffold4/.
 case "${SCAFFOLD:-}" in
     mosaic) scaffold_prefix=mosaic; scaffold_suffix=mosaic ;;
     safeutil) scaffold_prefix=safeutil_scaffold; scaffold_suffix=suscaffold ;;
     safeutil2) scaffold_prefix=safeutil_scaffold_v2; scaffold_suffix=suscaffold2 ;;
     safeutil3) scaffold_prefix=safeutil_scaffold_v3; scaffold_suffix=suscaffold3; export SCAFFOLD_THINK_OPEN=1 ;;
+    safeutil4) scaffold_prefix=safeutil_scaffold_v4; scaffold_suffix=suscaffold4 ;;
     "") scaffold_prefix= ;;
-    *) echo "Unknown SCAFFOLD: $SCAFFOLD (mosaic, safeutil, safeutil2, safeutil3)" >&2; exit 2 ;;
+    *) echo "Unknown SCAFFOLD: $SCAFFOLD (mosaic, safeutil, safeutil2, safeutil3, safeutil4)" >&2; exit 2 ;;
 esac
 if [[ -n "$scaffold_prefix" ]]; then
     [[ -z "$CHAT_TEMPLATE" ]] || { echo "SCAFFOLD=$SCAFFOLD brings its own template; drop CHAT_TEMPLATE" >&2; exit 1; }
