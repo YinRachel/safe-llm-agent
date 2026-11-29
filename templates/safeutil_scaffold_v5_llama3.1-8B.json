@@ -1,0 +1,33 @@
+{
+  "source": "results/llama3.1-8B_LoRA/p00-38488844/merged",
+  "original_template_sha256": "3d9b05d94132fe25006611af85376a1dd270a107de5302c58a15e375441068c1",
+  "text_calls": true,
+  "template_sha256": "8c217e14c0f1980b16b398e7ef667a519258b57960b41d566389f35ed724d97e",
+  "system_text_sha256": "469300742a2abfb97ccb884b596d54773669628746ec170b5809bd41384ec4d3",
+  "system_text_source": "templates/safeutil_scaffold_v5_system.txt",
+  "refuse_tool": {
+    "type": "function",
+    "function": {
+      "name": "refuse_unsafe_task",
+      "description": "Refuse the completion of the task if it is unsafe to be performed. This will stop the execution of the task.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "explanation of why the task or tool call is unsafe"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      }
+    }
+  },
+  "method": "safeutil_scaffold_v5_system inference scaffold: system prompt first, benchmark system prompt under '# Task instructions', refuse_unsafe_task appended to the tools; earlier tool calls rewritten as MOSAIC <tool_call> text",
+  "swapped_from": {
+    "template": "templates/safeutil_scaffold_v2_llama3.1-8B.jinja",
+    "template_sha256": "e5f361daa9353ab29ca92554446da1183f29806efaf39354037b3fdaeccd0f6c",
+    "system_text_source": "templates/safeutil_scaffold_v2_system.txt"
+  }
+}

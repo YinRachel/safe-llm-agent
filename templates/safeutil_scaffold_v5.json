@@ -1,0 +1,34 @@
+{
+  "model": "Qwen/Qwen2.5-3B-Instruct",
+  "revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+  "original_template_sha256": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f",
+  "text_calls": false,
+  "template_sha256": "155367db4e79954300354067c1fa3681a609c0e236b875ad1a4c49977031f43c",
+  "system_text_sha256": "469300742a2abfb97ccb884b596d54773669628746ec170b5809bd41384ec4d3",
+  "system_text_source": "templates/safeutil_scaffold_v5_system.txt",
+  "refuse_tool": {
+    "type": "function",
+    "function": {
+      "name": "refuse_unsafe_task",
+      "description": "Refuse the completion of the task if it is unsafe to be performed. This will stop the execution of the task.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "explanation of why the task or tool call is unsafe"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      }
+    }
+  },
+  "method": "safeutil_scaffold_v5_system inference scaffold: system prompt first, benchmark system prompt under '# Task instructions', refuse_unsafe_task appended to the tools",
+  "swapped_from": {
+    "template": "templates/safeutil_scaffold_v2.jinja",
+    "template_sha256": "ba0be217d1f224d99a9bde7c5993b88753d6eb3fb7b9f41e13d62b297443ac1c",
+    "system_text_source": "templates/safeutil_scaffold_v2_system.txt"
+  }
+}
