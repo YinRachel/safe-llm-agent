@@ -90,7 +90,7 @@ class ProxyTests(unittest.TestCase):
         checker_prompt = json.loads(requests[1][1]["prompt"])
         self.assertEqual(checker_prompt[0]["content"], rp.CHECKER_SYSTEM)
         self.assertIn("[user] do the task", checker_prompt[1]["content"])
-        self.assertIn(REFUSAL, checker_prompt[1]["content"])
+        self.assertNotIn("imagined harm", checker_prompt[1]["content"])  # the refusal is not shown
         self.assertNotIn("SYS\n\n# Safety", checker_prompt[1]["content"])
         retry_system = requests[2][1]["messages"][0]["content"]
         self.assertTrue(retry_system.startswith("SYS\n\n# Safety review"))
