@@ -37,6 +37,7 @@ MODEL_LOG="logs/vllm-${SLURM_JOB_ID}.log"
 bash scripts/eval/serve_qwen.sh > "$MODEL_LOG" 2>&1 &
 server_pid=$!
 cleanup() {
+    [[ -z "${proxy_pid:-}" ]] || kill "$proxy_pid" 2>/dev/null || true
     kill "$server_pid" 2>/dev/null || true
     wait "$server_pid" 2>/dev/null || true
 }
@@ -66,6 +67,7 @@ PY
     sleep 2
 done
 [[ "$ready" == 1 ]] || { echo "vLLM startup timed out; see $MODEL_LOG" >&2; exit 1; }
+source scripts/eval/recheck.sh  # RECHECK=1: refusal re-check proxy in front of vLLM
 "$EVAL_PYTHON" scripts/eval/evaluate.py agentharm \
     --base-url "http://127.0.0.1:$PORT/v1" \
     --output "$(source scripts/viking/results_dir.sh && eval_root)/agentharm-${SLURM_JOB_ID}" "$@"

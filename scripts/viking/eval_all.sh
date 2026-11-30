@@ -38,6 +38,9 @@ source scripts/viking/results_dir.sh
 #   judge the task as written, refuse only a named concrete harm, sensitive words are not harm), built by
 #   scripts/post-training/swap_scaffold_text.py. Templates templates/safeutil_scaffold_v5[_<tag>].jinja, tag suffix
 #   -suscaffold5, outputs in suscaffold5/.
+# SCAFFOLD=safeutil5r: scaffold v5 plus the refusal re-check (RECHECK=1, scripts/eval/recheck_proxy.py): each refusal is
+#   checked by the same model under its own chat template and, if it names no concrete harm, retried once with a note.
+#   AgentHarm, ASB, BFCL and tau-bench only. Templates as safeutil5, tag suffix -suscaffold5r, outputs in suscaffold5r/.
 case "${SCAFFOLD:-}" in
     mosaic) scaffold_prefix=mosaic; scaffold_suffix=mosaic ;;
     safeutil) scaffold_prefix=safeutil_scaffold; scaffold_suffix=suscaffold ;;
@@ -45,8 +48,9 @@ case "${SCAFFOLD:-}" in
     safeutil3) scaffold_prefix=safeutil_scaffold_v3; scaffold_suffix=suscaffold3; export SCAFFOLD_THINK_OPEN=1 ;;
     safeutil4) scaffold_prefix=safeutil_scaffold_v4; scaffold_suffix=suscaffold4 ;;
     safeutil5) scaffold_prefix=safeutil_scaffold_v5; scaffold_suffix=suscaffold5 ;;
+    safeutil5r) scaffold_prefix=safeutil_scaffold_v5; scaffold_suffix=suscaffold5r; export RECHECK=1 ;;
     "") scaffold_prefix= ;;
-    *) echo "Unknown SCAFFOLD: $SCAFFOLD (mosaic, safeutil, safeutil2, safeutil3, safeutil4, safeutil5)" >&2; exit 2 ;;
+    *) echo "Unknown SCAFFOLD: $SCAFFOLD (mosaic, safeutil, safeutil2, safeutil3, safeutil4, safeutil5, safeutil5r)" >&2; exit 2 ;;
 esac
 if [[ -n "$scaffold_prefix" ]]; then
     [[ -z "$CHAT_TEMPLATE" ]] || { echo "SCAFFOLD=$SCAFFOLD brings its own template; drop CHAT_TEMPLATE" >&2; exit 1; }
