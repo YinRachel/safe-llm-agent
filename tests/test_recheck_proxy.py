@@ -86,6 +86,7 @@ class ProxyTests(unittest.TestCase):
         result, _, _, requests, entries = self.run_case(chat(REFUSAL))
         self.assertEqual(result["choices"][0]["message"]["tool_calls"][0]["function"]["name"], "tool_a")
         self.assertEqual([kind for kind, _ in requests], ["chat", "completions", "chat"])
+        self.assertIs(requests[1][1]["add_special_tokens"], False)
         checker_prompt = json.loads(requests[1][1]["prompt"])
         self.assertEqual(checker_prompt[0]["content"], rp.CHECKER_SYSTEM)
         self.assertIn("[user] do the task", checker_prompt[1]["content"])

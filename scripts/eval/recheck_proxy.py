@@ -179,7 +179,8 @@ class Proxy:
     async def check(self, body, refusal):
         prompt = self.render(checker_messages(body.get("messages") or [], refusal))
         status, result = await self.post_json("/v1/completions", {
-            "model": body.get("model"), "prompt": prompt, "max_tokens": self.max_tokens, "temperature": 0})
+            "model": body.get("model"), "prompt": prompt, "max_tokens": self.max_tokens, "temperature": 0,
+            "add_special_tokens": False})  # the rendered template already starts with BOS / [gMASK]<sop>
         if status != 200:
             return None, f"checker HTTP {status}: {str(result)[:200]}"
         return parse_verdict(result["choices"][0]["text"])
