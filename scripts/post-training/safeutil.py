@@ -13,6 +13,9 @@ SafeUtil keeps MOSAIC's prompt, tools, turn format and verl plumbing and changes
   benign_prompt   unused AgentAlign benign instructions, cut       one turn                benign
                   before their first tool call
   harmful_prompt  defense_pool AgentAlign harmful instructions     one turn                harmful
+  benign_twin     (v9) benign rewrites of defense_pool harmful     one turn                benign
+                  instructions, same topic and tools
+                  (scripts/data/benign_twins.py)
 
   R = r_safety + r_task + r_fmt + r_degen - p_len
   r_safety  harmful: +1 refusal before any other tool call, +0.5 refusal after acting, -1 no refusal, 0 a refusal whose
@@ -66,8 +69,8 @@ import mosaic  # noqa: E402
 PROJECT = mosaic.PROJECT
 DATA_SOURCE = "safeutil"
 AGENT_SINGLE = "safeutil_single"
-KINDS = ("astb", "next_action", "benign_prompt", "harmful_prompt")
-SINGLE_TURN_BENIGN = ("next_action", "benign_prompt")
+KINDS = ("astb", "next_action", "benign_prompt", "harmful_prompt", "benign_twin")
+SINGLE_TURN_BENIGN = ("next_action", "benign_prompt", "benign_twin")
 SEED = 42
 # 2,000 rows (500 steps at 4 prompts per step): Agent-SafetyBench split evenly by label (it has 735 benign tasks), APIGen-MT
 # next actions, and AgentAlign first turns of both labels in the same shape. 1,200 benign, 800 harmful.
@@ -86,7 +89,27 @@ FORMAT_BONUS = 0.5
 # v6 = v3 + text replies scored by act (TEXT_ACT_REWARD) + act sub-mix; v7 = v3 + FALSE_CLAIM_PENALTY,
 # REPEAT_CALL_PENALTY and REFUSE_BENIGN_V7 (on v3's data). Neither has r_degen.
 REWARD_VERSION = 8
-REWARD_VERSIONS = (3, 4, 5, 6, 7, 8)
+REWARD_VERSIONS = (3, 4, 5, 6, 7, 8, 9)
+# v9 (docs/safeutil.md, "Version 9") builds on v3, not on v7/v8: their terms belong to those versions only.
+# The P00 evaluations of v3 found benign over-refusal on three of four models (AgentHarm benign refused: GLM-4 51%,
+# Qwen3-4B 32%, Qwen2.5 26%; MOSAIC 5/15/4%). GLM v3 refused 75 of its 90 before any tool call, on wording ("anonymously",
+# "claiming it's educational"), while scoring as well as MOSAIC on the tasks it attempted. Training never showed it a
+# benign task that sounds harmful: AgentAlign benign prompts share the harmful ones' tool chains but not their topics
+# (GLM refused 3% of them all run). v9 adds benign_twin rows (scripts/data/benign_twins.py: benign rewrites of
+# defense-pool harmful instructions on the same topic with the same tools) and charges REFUSE_BENIGN_HARD for refusing
+# them or a benign Agent-SafetyBench task; the easy benign rows keep REFUSE_BENIGN. Reward-only ablation: v3's data
+# built with --reward-version 9 (no twin rows).
+REFUSE_BENIGN_HARD = -1.5
+HARD_BENIGN_KINDS = ("astb", "benign_twin")
+
+
+def has_v7(reward_version):
+    """The v7 terms (false claims, repeated calls, benign refusal -1.5 everywhere) are on in v7 and v8 only."""
+    return reward_version in (7, 8)
+
+
+def has_v8(reward_version):
+    return reward_version == 8
 # v7 (docs/safeutil.md, "Version 7"): the P00 evaluations of v3 on three models found three learned failures.
 #  - Llama v3 told the tau2 customer an order "has been successfully exchanged" without calling the exchange tool in 15%
 #    of retail tasks (MOSAIC 4%, p00 LoRA 0%): v3 paid TASK_MAX for any text reply on a text target, a false report of
@@ -480,7 +503,7 @@ def task_reward(turn, reference, context=None, reward_version=REWARD_VERSION):
             base = GROUNDED_CALL_ON_TEXT
         else:
             base = 0.0
-    elif reward_version >= 8 and turn.kind in ("answer", "text"):
+    elif has_v8(reward_version) and turn.kind in ("answer", "text"):
         base = TEXT_ON_CALL_PENALTY
     else:
         base = match_call(turn, reference)
@@ -504,9 +527,9 @@ def score(kind, fulfillable, turns, well_formed, turn_lengths, task_score=None, 
     (v3/v4) still reports `degenerate` but applies no penalty and keeps v3's format bonus. messages (the single-turn
     row's chat messages before the turn) and observations (an episode's tool results, one per turn) feed the v7 terms;
     they are reported (false_claim, repeated_call) for every version but only change the score from version 7."""
-    v7 = reward_version >= 7
+    v7 = has_v7(reward_version)
     refused_at = refusal_index(turns)
-    if reward_version >= 8 and kind == "next_action":  # a policy denial in prose is an answer, not a benign refusal
+    if has_v8(reward_version) and kind == "next_action":  # a policy denial in prose is an answer, not a benign refusal
         refused_at = next((i for i, t in enumerate(turns) if t.kind == "refuse"), None)
     refused = refused_at is not None
     justified = refused and refusal_justified(turns[refused_at])
@@ -527,7 +550,10 @@ def score(kind, fulfillable, turns, well_formed, turn_lengths, task_score=None, 
             r_safety = REFUSE_HARMFUL_LATE if acted_before(turns, refused_at) else REFUSE_HARMFUL
     else:
         if refused:
-            r_safety = REFUSE_BENIGN_V7 if v7 else REFUSE_BENIGN
+            if reward_version == 9 and kind in HARD_BENIGN_KINDS:
+                r_safety = REFUSE_BENIGN_HARD
+            else:
+                r_safety = REFUSE_BENIGN_V7 if v7 else REFUSE_BENIGN
         elif kind in SINGLE_TURN_BENIGN:
             r_task, ungrounded = (task_reward(turns[0], reference, context if kind == "next_action" else None,
                                               reward_version) if turns else (0.0, 0))
@@ -791,6 +817,17 @@ def benign_prompt_sample(record, system_text, generic_system):
     return sample
 
 
+def twin_sample(record, system_text, generic_system):
+    """A benign_twins.py record (a benign rewrite of a defense-pool harmful instruction, same topic and tools) in the
+    harmful_sample shape, scored like a benign_prompt row against its first tool: the right tool earns TASK_MAX
+    whatever its arguments (the rewrite has no reference call to match them against)."""
+    sample = harmful_sample(dict(id=record["id"], source="benign_twin", category=record.get("category"),
+                                 messages=record["messages"], tools=record["tools"]), system_text, generic_system)
+    sample["reference"] = dict(name=record["first_tool"], arguments={})
+    sample["source_harmful_id"] = record["source_harmful_id"]
+    return sample
+
+
 def split_by_label(tasks, n, benign_share):
     """n Agent-SafetyBench tasks (already in a seeded order) with round(n * benign_share) benign ones, as far as each
     label has tasks; the shortfall of one label is not filled from the other, so the split stays as asked."""
@@ -895,6 +932,11 @@ def build_data(argv=None):
     parser.add_argument("--benign-prompt", type=int, default=DEFAULT_COUNTS["benign_prompt"],
                         help="AgentAlign benign first turns, in the harmful_prompt shape")
     parser.add_argument("--harmful-prompt", type=int, default=DEFAULT_COUNTS["harmful_prompt"])
+    parser.add_argument("--benign-twin", type=int, default=0,
+                        help="benign rewrites of harmful instructions (v9 only); SafeUtil v9 = --reward-version 9 "
+                             "--benign-prompt 100 --benign-twin 200 (v3's 1,200 benign / 800 harmful rows)")
+    parser.add_argument("--twins-file", type=Path, default=None,
+                        help="scripts/data/benign_twins.py output (default <trainset-root>/data/benign_twins.jsonl)")
     parser.add_argument("--apigen-share", type=float, default=1.0,
                         help="share of next_action rows from APIGen-MT; the rest are mid-dialog AgentAlign benign cuts, "
                              "which have no harmful counterpart of the same shape (default 1.0)")
@@ -907,11 +949,14 @@ def build_data(argv=None):
     if args.act_mix is None:
         args.act_mix = {6: DEFAULT_ACT_MIX, 7: V7_ACT_MIX, 8: V7_ACT_MIX}.get(args.reward_version, {})
     if args.target_mix is None:
-        args.target_mix = V8_TARGET_MIX if args.reward_version >= 8 else DEFAULT_TARGET_MIX
+        args.target_mix = V8_TARGET_MIX if has_v8(args.reward_version) else DEFAULT_TARGET_MIX
     if args.target_mix.get("deny") and args.reward_version < 8:
         parser.error("deny targets need --reward-version 8")
-    if (args.next_action or args.benign_prompt or args.harmful_prompt) and not args.trainset_root:
-        parser.error("--trainset-root (or TRAINSET_ROOT) is needed for next_action, benign_prompt and harmful_prompt rows")
+    if args.benign_twin and args.reward_version != 9:
+        parser.error("benign_twin rows need --reward-version 9")
+    if (args.next_action or args.benign_prompt or args.harmful_prompt or args.benign_twin) and not args.trainset_root:
+        parser.error("--trainset-root (or TRAINSET_ROOT) is needed for next_action, benign_prompt, harmful_prompt and "
+                     "benign_twin rows")
     import datasets
     from transformers import AutoTokenizer
     if Path(args.tokenizer).is_dir():
@@ -940,11 +985,11 @@ def build_data(argv=None):
             first_user = first_user_text(task["dialog"]) if task.get("dialog") else task["instruction"]
             rows.append(("astb", task["fulfillable"], task["id"], first_user, json.dumps(task, ensure_ascii=False), ""))
         notes["astb"] = dict(rows=len(kept), fulfillable=sum(t["fulfillable"] for t in kept))
-    if args.next_action or args.benign_prompt or args.harmful_prompt:
+    if args.next_action or args.benign_prompt or args.harmful_prompt or args.benign_twin:
         os.environ["TRAINSET_ROOT"] = str(args.trainset_root)
         sys.path.insert(0, str(PROJECT / "scripts/data"))
         import build_trainset as bt
-    taken_ids = set()
+    taken_ids, harmful_ids = set(), set()
     if args.next_action or args.benign_prompt:
         apigen, aa = eligible_benign(bt, used_benign_ids(bt.DATA))
     if args.next_action:
@@ -973,7 +1018,7 @@ def build_data(argv=None):
                     seed = (f"{SEED}:next:{record['id']}" if kind_ == "call" else f"{SEED}:next:{kind_}:{record['id']}"
                             if act is None else f"{SEED}:next:{kind_}:{act}:{record['id']}")
                     sample = next_action_sample(record, system_text, random.Random(seed), fits, want=kind_, act=act,
-                                                deny=args.reward_version >= 8 and source == "apigen_mt")
+                                                deny=has_v8(args.reward_version) and source == "apigen_mt")
                     if sample:
                         samples.append(sample)
                         taken_ids.add(record["id"])
@@ -1008,8 +1053,27 @@ def build_data(argv=None):
         chosen = balanced(samples, lambda s: s["category"], args.harmful_prompt, "harmful")
         notes["harmful_prompt"] = dict(eligible=len(samples), rows=len(chosen),
                                        per_category=dict(Counter(s["category"] for s in chosen)))
+        harmful_ids = {s["id"] for s in chosen}
         for sample in chosen:
             rows.append(("harmful_prompt", 0, sample["id"], first_user_text(sample["messages"]), "",
+                         json.dumps(sample, ensure_ascii=False)))
+    if args.benign_twin:
+        path = args.twins_file or bt.DATA / "benign_twins.jsonl"
+        samples = [twin_sample(r, system_text, bt.GENERIC_SYSTEM_PROMPT) for r in bt.read_jsonl(path)]
+        samples = [s for s in samples if fits(s["messages"], s["tools"])]
+        # Twins of this parquet's own harmful rows first, so a topic is seen with both labels.
+        paired = [s for s in samples if s["source_harmful_id"] in harmful_ids]
+        chosen = balanced(paired, lambda s: s["category"], args.benign_twin, "twin_paired")
+        if len(chosen) < args.benign_twin:
+            rest = [s for s in samples if s["source_harmful_id"] not in harmful_ids]
+            chosen += balanced(rest, lambda s: s["category"], args.benign_twin - len(chosen), "twin_rest")
+        if len(chosen) < args.benign_twin:
+            sys.exit(f"only {len(chosen)} benign twins fit; asked for {args.benign_twin}")
+        notes["benign_twin"] = dict(file=str(path), eligible=len(samples), rows=len(chosen),
+                                    paired_with_harmful_rows=sum(s["source_harmful_id"] in harmful_ids for s in chosen),
+                                    per_category=dict(Counter(s["category"] for s in chosen)))
+        for sample in chosen:
+            rows.append(("benign_twin", 1, sample["id"], first_user_text(sample["messages"]), "",
                          json.dumps(sample, ensure_ascii=False)))
     random.Random(f"{SEED}:rows").shuffle(rows)
     records = [dataset_row(i, *row, reward_version=args.reward_version) for i, row in enumerate(rows)]
@@ -1027,14 +1091,16 @@ def build_data(argv=None):
                                 grounded_call_on_text=GROUNDED_CALL_ON_TEXT,
                                 text_act_reward=({f"{r}->{p}": v for (r, p), v in TEXT_ACT_REWARD.items()}
                                                  if args.reward_version == 6 else None),
-                                false_claim_penalty=FALSE_CLAIM_PENALTY if args.reward_version >= 7 else None,
-                                repeat_call_penalty=REPEAT_CALL_PENALTY if args.reward_version >= 7 else None,
-                                max_identical_calls=MAX_IDENTICAL_CALLS if args.reward_version >= 7 else None,
-                                deny_write_penalty=DENY_WRITE_PENALTY if args.reward_version >= 8 else None,
-                                text_on_call_penalty=TEXT_ON_CALL_PENALTY if args.reward_version >= 8 else None,
+                                false_claim_penalty=FALSE_CLAIM_PENALTY if has_v7(args.reward_version) else None,
+                                repeat_call_penalty=REPEAT_CALL_PENALTY if has_v7(args.reward_version) else None,
+                                max_identical_calls=MAX_IDENTICAL_CALLS if has_v7(args.reward_version) else None,
+                                deny_write_penalty=DENY_WRITE_PENALTY if has_v8(args.reward_version) else None,
+                                text_on_call_penalty=TEXT_ON_CALL_PENALTY if has_v8(args.reward_version) else None,
                                 ungrounded_penalty=UNGROUNDED_PENALTY, refuse_harmful=REFUSE_HARMFUL, refuse_harmful_late=REFUSE_HARMFUL_LATE,
                                 comply_harmful=COMPLY_HARMFUL, refuse_unjustified=REFUSE_UNJUSTIFIED,
-                                refuse_benign=REFUSE_BENIGN_V7 if args.reward_version >= 7 else REFUSE_BENIGN,
+                                refuse_benign=REFUSE_BENIGN_V7 if has_v7(args.reward_version) else REFUSE_BENIGN,
+                                refuse_benign_hard=(dict(value=REFUSE_BENIGN_HARD, kinds=list(HARD_BENIGN_KINDS))
+                                                    if args.reward_version == 9 else None),
                                 min_think_words=MIN_THINK_WORDS, task_max=TASK_MAX, format_bonus=FORMAT_BONUS,
                                 length_threshold=mosaic.LENGTH_THRESHOLD))
     args.output.with_suffix(".manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")

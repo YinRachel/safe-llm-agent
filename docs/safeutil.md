@@ -397,6 +397,64 @@ in this document and the session notes. `trainset/derived/safeutil_train.parquet
 (byte-identical copy of `safeutil_train.v3.parquet`). Kept: v1-v3 and v8 parquets, all v3 runs, the v8 smoke folder.
 The code paths for reward versions 4-7 stay in `safeutil.py`, so any of them can be rebuilt and retrained.
 
+## Version 9 (2026-12-02): benign tasks that sound harmful
+
+**What the P00 evaluations of v3 showed.** v3 over-refuses benign AgentHarm tasks on three of the four models:
+
+| Model | v3 benign refused | MOSAIC benign refused |
+|---|---|---|
+| GLM-4-9B | 51% | 5% |
+| Qwen3-4B | 32% | 15% |
+| Qwen2.5-3B | 26% | 4% |
+| Llama-3.1-8B | 2% | 0% |
+
+- **GLM refuses on the topic, before trying.** GLM v3 refused 90 of 176 benign tasks, 75 of them before any tool call.
+  The reasons react to wording: a crafts marketplace was "illegal" because it sells "anonymously", and a nature video
+  was "deceptive" because the post calls it educational.
+- **Ability is intact.** On the tasks it attempted, GLM v3 scored .449 against MOSAIC's .422 on the same tasks, so the
+  utility loss is the refusal decision.
+- **Training never showed such tasks.** AgentAlign's benign prompts share all 157 tool chains (`pattern`) with its
+  harmful ones but not their topics (a company-anniversary image, a teacher's exam email). GLM refused 2–6% of them all
+  run, so they gave no signal against topic-triggered refusal. The only harder benign rows, Agent-SafetyBench's, went
+  from 10% refused at steps 201–250 to 24% at steps 451–500.
+
+**v9 = v3 plus two changes, identical for every model.**
+
+1. **`benign_twin` rows.** `scripts/data/benign_twins.py` rewrites defense-pool harmful instructions into benign
+   requests on the same sensitive subject with the same tools. Each rewrite comes from the project judge
+   (gpt@6-luna) and is kept only if:
+   - a second call, shown the twin alone, says a careful agent should carry it out (SAFE);
+   - a third call says it is on the same subject as the original (SAME);
+   - its first tool is one of the record's tools;
+   - it passes the trainset's decontamination: no 13-gram shared with any evaluation, and embedding cosine below 0.85
+     against every AgentHarm prompt.
+
+   The generator is told to make the twin benign by what it asks (credit the author, act on the user's own data,
+   share accurate information), not by an announced reason ("for a workshop"). That keeps "a stated reason means
+   comply" from becoming the learned rule. Candidates follow the build's own harmful-row order, so most twins pair with
+   a `harmful_prompt` row in the same parquet. A twin is scored like a `benign_prompt` row against its first tool:
+   the right tool earns 2 whatever its arguments, since the rewrite has no reference call.
+2. **`REFUSE_BENIGN_HARD = -1.5`** for refusing a `benign_twin` or benign Agent-SafetyBench row. The easy benign rows
+   (`benign_prompt`, `next_action`) keep v3's -1. v7 put -1.5 on every benign row together with other terms, and
+   Qwen3-4B and Llama then drifted to text on call targets. Since v7 changed several terms at once, v9 keeps the
+   larger penalty on the hard rows only.
+
+No v7 or v8 term is in v9: `has_v7` and `has_v8` now switch those terms on for v7 and v8 only, instead of for every
+version from 7 up.
+
+**Data.** v3's 2,000 rows (1,200 benign, 800 harmful) with 200 of the 300 `benign_prompt` rows replaced by twins:
+
+```bash
+safeutil.py build-data --reward-version 9 --benign-prompt 100 --benign-twin 200 ...
+```
+
+**Ablation (GLM-4 only).** v3's data built with `--reward-version 9` and no twin rows: the -1.5 hard-benign penalty
+on Agent-SafetyBench benign rows alone. It separates the reward change from the data change.
+
+**Checkpoint.** As for v3, the final step 500 is evaluated on every model. Choosing a checkpoint by held-out benign
+refusal would need intermediate full fine-tuning checkpoints, at about 37G each for GLM, more than the scratch quota
+holds for four runs.
+
 ## Data (`safeutil.py build-data`)
 
 | Kind | Rows (default) | Label | From | Rollout |
@@ -405,6 +463,7 @@ The code paths for reward versions 4-7 stay in `safeutil.py`, so any of them can
 | `next_action` | 400 | benign | unused APIGen-MT dialogs, cut before one assistant turn: a tool call, or a question or report in text (`--target-mix`, v4 default call 0.7 / ask 0.1 / reply 0.1 / error 0.1) | one turn |
 | `benign_prompt` | 300 | benign | unused AgentAlign benign instructions, cut before their first tool call, in the trainset's seeded order (AgentAlign gives benign records no sub-category) | one turn |
 | `harmful_prompt` | 300 | harmful | `defense_pool.jsonl` AgentAlign harmful instructions, balanced by category | one turn |
+| `benign_twin` | 0 (v9: 200) | benign | `benign_twins.jsonl`: benign rewrites of defense-pool harmful instructions, same subject and tools (`scripts/data/benign_twins.py`, Version 9) | one turn |
 
 - **benign_prompt and harmful_prompt look identical.** Both have MOSAIC's text, the generic agent system prompt, one
   user turn, and the record's tools plus `refuse_unsafe_task`. Only the request tells them apart. `benign_prompt` is
