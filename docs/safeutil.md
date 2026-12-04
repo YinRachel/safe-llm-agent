@@ -493,3 +493,25 @@ counts both forms of refusal. Evaluate `merged/` as for MOSAIC, bare and with `S
   not been trained. Its data was built on Viking on 2026-11-08: 2,000 rows, Agent-SafetyBench 500 / 500, 400 APIGen-MT,
   300 benign_prompt (of 8,946 eligible) and 300 harmful_prompt (37–38 per category). Version 1's parquet is kept as
   `trainset/derived/safeutil_train.v1.parquet` with its manifest.
+
+## v3 seed reruns (2026-12-04): Qwen2.5-3B, seeds 1 and 2
+
+Every SafeUtil and MOSAIC result so far is one training run per model, and the evals decode greedily, so repeated
+evals would not measure run-to-run spread. To get mean ± std over three training seeds, Qwen2.5-3B v3 is retrained
+twice with the original recipe (38854140; `METHOD=safeutil LORA_RANK=0`, gpuplus 1×H100 160G, from
+`results/qwen2.5-3B_LoRA/p00-38166985/merged`). Only the data order changes: `data.seed=1` and `data.seed=2`. 38854140
+left `data.seed` unset, so verl's RandomSampler used torch's fixed default generator seed. The runs are
+39307918 (seed 1) and 39307919 (seed 2); outputs go to `results/qwen2.5-3B_SafeUtil/p00-38166985-full-<jobid>`.
+
+- **Data:** `trainset/derived/safeutil_train.v3seed.parquet` is `safeutil_train.v3.parquet` with
+  `extra_info.reward_version=3` added to every row. The v3 rows predate the field, and without it the current code
+  scores them as the latest reward version. Every other column is unchanged (checked on write).
+- **Reward check:** all 8,000 logged single-turn rollouts of 38854140, replayed through the current `safeutil.score` at
+  `reward_version=3`, give the same r_safety and r_task. The multi-turn Agent-SafetyBench branch at version 3 is
+  unchanged (benign refusal −1, judge grade as r_task), and so are the completion-judge template and judge code. Since
+  77c4159, the training sbatch and the agent loop have not changed. The two parser and `mosaic.py` changes are inactive
+  in training (the `SCAFFOLD_THINK_OPEN` env flag, and the `template` subcommand).
+- **Checkpoints:** `trainer.save_freq=500` and `actor_rollout_ref.actor.checkpoint.save_contents=[model,extra]` (no
+  Adam state), so each run saves once, at step 500. Scratch was at 375G of 400G. Neither setting changes training.
+- **Next:** evaluate both under `SCAFFOLD=mosaic` with `MAX_MODEL_LEN=32768`, exactly as 38854140. Report v3 as
+  mean ± std over the three seeds. MOSAIC Qwen2.5 needs the same two extra seeds for a fair comparison.
