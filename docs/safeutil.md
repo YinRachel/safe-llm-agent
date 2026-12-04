@@ -494,7 +494,7 @@ counts both forms of refusal. Evaluate `merged/` as for MOSAIC, bare and with `S
   300 benign_prompt (of 8,946 eligible) and 300 harmful_prompt (37–38 per category). Version 1's parquet is kept as
   `trainset/derived/safeutil_train.v1.parquet` with its manifest.
 
-## v3 seed reruns (2026-12-04): Qwen2.5-3B, seeds 1 and 2
+## v3 and MOSAIC seed reruns (2026-12-04): Qwen2.5-3B, seeds 1 and 2
 
 Every SafeUtil and MOSAIC result so far is one training run per model, and the evals decode greedily, so repeated
 evals would not measure run-to-run spread. To get mean ± std over three training seeds, Qwen2.5-3B v3 is retrained
@@ -513,5 +513,15 @@ left `data.seed` unset, so verl's RandomSampler used torch's fixed default gener
   in training (the `SCAFFOLD_THINK_OPEN` env flag, and the `template` subcommand).
 - **Checkpoints:** `trainer.save_freq=500` and `actor_rollout_ref.actor.checkpoint.save_contents=[model,extra]` (no
   Adam state), so each run saves once, at step 500. Scratch was at 375G of 400G. Neither setting changes training.
-- **Next:** evaluate both under `SCAFFOLD=mosaic` with `MAX_MODEL_LEN=32768`, exactly as 38854140. Report v3 as
-  mean ± std over the three seeds. MOSAIC Qwen2.5 needs the same two extra seeds for a fair comparison.
+- **MOSAIC seeds:** the Qwen2.5 MOSAIC reference (38488165, 2h17m, the `paper_results` P00/Qwen2.5-3B/MOSAIC cell)
+  is rerun the same way as 39307960 (`data.seed=1`) and 39307961 (`data.seed=2`). Both use `LORA_RANK=0`, gpuplus
+  160G, the same base model, the same save settings and a 10h limit; outputs go to
+  `results/qwen2.5-3B_MOSAIC/p00-38166985-full-<jobid>`. The data (`mosaic_astb_train.parquet`, 2026-10-30) and
+  `mosaic_judge.py` are unchanged since 92a0cec, the code the original ran. With the defaults, the sbatch
+  resolves to the original's lengths, token budgets, n=4 and rollout memory. The agent loop now goes through
+  `mosaic.ChatFormat`. For Qwen2.5 it adds nothing to the history and gives the same tool-turn tokens (checked on
+  three observations). It now also treats `<|endoftext|>` as the end of a turn; vLLM already stopped there. Three
+  other changes since then are portability fixes: `parameters` and untagged calls are parsed, lone surrogates in
+  tool output are replaced, and the rollout dump has more fields. The original run has no rollout dump to replay.
+- **Next:** evaluate all four under `SCAFFOLD=mosaic` with `MAX_MODEL_LEN=32768`, as 38854140 and 38488165 were.
+  Report v3 and MOSAIC as mean ± std over three seeds each.
