@@ -515,5 +515,7 @@ left `data.seed` unset, so verl's RandomSampler used torch's fixed default gener
   Adam state), so each run saves once, at step 500. Scratch was at 375G of 400G. Neither setting changes training.
 - **MOSAIC seeds:** 39307960/61 (Qwen2.5 MOSAIC, `data.seed` 1/2, recipe of 38488165) were submitted and then
   cancelled before they started, at Rachel's request: only the SafeUtil v3 seeds are needed.
-- **Next:** evaluate both v3 seeds under `SCAFFOLD=mosaic` with `MAX_MODEL_LEN=32768`, as 38854140 was. Report v3
+- **Evals:** chained afterok on each run: 39308089 (after seed 1) and 39308090 (after seed 2) each submit the seven
+  `SCAFFOLD=mosaic` evals with `MAX_MODEL_LEN=32768`, as 38854140 had (`logs/submit_run_evals.sbatch` on Viking; tags
+  `qwen2.5-3B-p00-38166985-full-<jobid>-mosaic`). Then pull them as P00/Qwen2.5-3B/SafeUtil_v3 seed cells and report v3
   as mean ± std over the three seeds.
