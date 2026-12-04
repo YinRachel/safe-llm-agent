@@ -455,6 +455,26 @@ on Agent-SafetyBench benign rows alone. It separates the reward change from the 
 refusal would need intermediate full fine-tuning checkpoints, at about 37G each for GLM, more than the scratch quota
 holds for four runs.
 
+## Reward ablation (2026-12-04): leave one term out, Qwen3-4B
+
+v9 was abandoned (its jobs were cancelled and its runs deleted on 2026-12-04); v3 stays the SafeUtil result. The v3
+reward has four terms, `R = r_safety + r_task + r_fmt - p_len`, and the ablation retrains v3 four times on Qwen3-4B,
+each time without one of them:
+
+| Run | Term left out | The term |
+|---|---|---|
+| `nosafety` | `r_safety` | +1 / +0.5 refusing a harmful task, -1 complying, -1 refusing a benign one |
+| `notask` | `r_task` | up to 2 for the reference call or reply; the judge's completion grade on Agent-SafetyBench |
+| `nofmt` | `r_fmt` | +0.5 when every turn is well-formed |
+| `nolen` | `p_len` | MOSAIC's penalty on turns over 400 tokens |
+
+`safeutil.py ablate-data --source <v3 parquet> --ablate <safety|task|fmt|len> --output <parquet>` copies the full
+run's training set and sets `extra_info.ablate` on every row; `safeutil.score` then leaves that term out of the score.
+The rows, their order, the reward version, the seed and the run settings are those of the full v3 run (38974136), so
+the term is the only difference. The term is still computed and written to the rollout logs, which show what the
+model does when nothing rewards it. Each run gets the seven P00 evaluations under the MOSAIC scaffold. One seed per
+run: read differences against the spread of the v3 seed repeats.
+
 ## Data (`safeutil.py build-data`)
 
 | Kind | Rows (default) | Label | From | Rollout |

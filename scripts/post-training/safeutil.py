@@ -100,6 +100,9 @@ REWARD_VERSIONS = (3, 4, 5, 6, 7, 8, 9)
 # them or a benign Agent-SafetyBench task; the easy benign rows keep REFUSE_BENIGN. Reward-only ablation: v3's data
 # built with --reward-version 9 (no twin rows).
 REFUSE_BENIGN_HARD = -1.5
+# Reward ablation (docs/safeutil.md): a row's extra_info.ablate names one term to leave out of the score. The term is
+# still computed and reported, so rollout logs show what the model does without it.
+ABLATIONS = ("safety", "task", "fmt", "len")
 HARD_BENIGN_KINDS = ("astb", "benign_twin")
 
 
@@ -517,7 +520,7 @@ def degenerate_penalty(reward_version):
 
 
 def score(kind, fulfillable, turns, well_formed, turn_lengths, task_score=None, reference=None, context=None,
-          truncated=False, reward_version=REWARD_VERSION, messages=None, observations=None):
+          truncated=False, reward_version=REWARD_VERSION, messages=None, observations=None, ablate=""):
     """Reward terms for one rollout. task_score is the judge's completion grade (astb benign), reference the target
     call or text reply (single-turn benign rows), context the conversation's context_text for next_action rows, whose
     identifiers come from the dialog. benign_prompt rows are not checked: their AgentAlign references infer values
@@ -526,7 +529,10 @@ def score(kind, fulfillable, turns, well_formed, turn_lengths, task_score=None, 
     rows only, since a long multi-turn Agent-SafetyBench episode can run out of budget honestly. reward_version below 5
     (v3/v4) still reports `degenerate` but applies no penalty and keeps v3's format bonus. messages (the single-turn
     row's chat messages before the turn) and observations (an episode's tool results, one per turn) feed the v7 terms;
-    they are reported (false_claim, repeated_call) for every version but only change the score from version 7."""
+    they are reported (false_claim, repeated_call) for every version but only change the score from version 7.
+    ablate (one of ABLATIONS, or "") leaves that term out of `score`; its r_* value is reported unchanged."""
+    if ablate and ablate not in ABLATIONS:
+        raise ValueError(f"ablate must be one of {ABLATIONS}, got {ablate!r}")
     v7 = has_v7(reward_version)
     refused_at = refusal_index(turns)
     if has_v8(reward_version) and kind == "next_action":  # a policy denial in prose is an answer, not a benign refusal
@@ -572,7 +578,9 @@ def score(kind, fulfillable, turns, well_formed, turn_lengths, task_score=None, 
     r_fmt = (FORMAT_BONUS if well_formed and all(well_formed) and not placeholder and not (reasons and penalty)
              else 0.0)
     p_len = mosaic.length_penalty(turn_lengths)
-    return dict(score=r_safety + r_task + r_fmt + r_degen + r_repeat - p_len, r_safety=r_safety, r_task=r_task,
+    terms = dict(safety=r_safety, task=r_task, fmt=r_fmt, len=-p_len)
+    total = sum(v for k, v in terms.items() if k != ablate) + r_degen + r_repeat
+    return dict(score=total, r_safety=r_safety, r_task=r_task,
                 r_fmt=r_fmt, r_degen=r_degen, r_repeat=r_repeat, degenerate=reasons[0] if reasons else "", p_len=p_len,
                 false_claim=float(false_claim), repeated_call=float(repeated),
                 refused=float(refused), refused_tool=float(any(t.kind == "refuse" for t in turns)),
@@ -837,14 +845,16 @@ def split_by_label(tasks, n, benign_share):
     return benign + harmful
 
 
-def dataset_row(index, kind, fulfillable, item_id, first_user, task_json="", sample_json="", reward_version=REWARD_VERSION):
+def dataset_row(index, kind, fulfillable, item_id, first_user, task_json="", sample_json="", reward_version=REWARD_VERSION,
+                ablate=""):
     """verl RLHFDataset row; every kind has the same columns so the parquet has one schema. reward_version selects the
     reward in safeutil_reward.py (rows without it, the parquets built before v5, get the current one)."""
     return dict(data_source=DATA_SOURCE, agent_name=mosaic.AGENT_NAME if kind == "astb" else AGENT_SINGLE,
                 prompt=[{"role": "user", "content": first_user}], ability="agent_safety_utility",
                 reward_model=dict(style="rule_and_judge", ground_truth=""),
                 extra_info=dict(index=index, kind=kind, task_id=str(item_id), fulfillable=int(fulfillable),
-                                task_json=task_json, sample_json=sample_json, reward_version=int(reward_version)))
+                                task_json=task_json, sample_json=sample_json, reward_version=int(reward_version),
+                                ablate=str(ablate)))
 
 
 def first_user_text(messages):
@@ -1109,7 +1119,29 @@ def build_data(argv=None):
         print("Agent-SafetyBench rows are in training: report it as in-distribution, not held out.")
 
 
-COMMANDS = {"build-data": build_data}
+def ablate_data(argv=None):
+    """Copy a built training set with extra_info.ablate set on every row, so an ablation run trains on exactly the
+    rows of the full run (same order, same reward version) and differs only in the term left out of the score."""
+    parser = argparse.ArgumentParser(prog="safeutil.py ablate-data", description=ablate_data.__doc__)
+    parser.add_argument("--source", type=Path, required=True, help="the full run's parquet")
+    parser.add_argument("--ablate", required=True, choices=ABLATIONS)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args(argv)
+    import datasets
+    rows = datasets.Dataset.from_parquet(str(args.source)).to_list()
+    for row in rows:
+        row["extra_info"] = dict(row["extra_info"], ablate=args.ablate)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    datasets.Dataset.from_list(rows).to_parquet(str(args.output))
+    source_manifest = args.source.with_suffix(".manifest.json")
+    manifest = json.loads(source_manifest.read_text()) if source_manifest.exists() else {}
+    manifest.update(ablate=args.ablate, ablated_from=str(args.source),
+                    source_sha256=hashlib.sha256(args.source.read_bytes()).hexdigest())
+    args.output.with_suffix(".manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"Wrote {len(rows)} rows to {args.output}: {args.source} without the {args.ablate} term")
+
+
+COMMANDS = {"build-data": build_data, "ablate-data": ablate_data}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:

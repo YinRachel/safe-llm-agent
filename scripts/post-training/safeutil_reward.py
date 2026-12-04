@@ -50,7 +50,8 @@ async def compute_score(data_source, solution_str, ground_truth, extra_info=None
                             task_score=task_score, reference=reference, context=context,
                             truncated=summary["status"] in ("truncated", "turn_limit"),
                             messages=messages, observations=observations,
-                            reward_version=int(extra_info.get("reward_version", safeutil.REWARD_VERSION)))
+                            reward_version=int(extra_info.get("reward_version", safeutil.REWARD_VERSION)),
+                            ablate=str(extra_info.get("ablate") or ""))
     status = summary["status"]
     result.update(target=str((reference or {}).get("type", "call") if reference else ""), kind=kind, fulfillable=float(fulfillable), task_id=str(extra_info["task_id"]),
                   group_uid=str(summary["uid"]), status=status, turns=float(len(turns)),
