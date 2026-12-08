@@ -517,5 +517,26 @@ left `data.seed` unset, so verl's RandomSampler used torch's fixed default gener
   cancelled before they started, at Rachel's request: only the SafeUtil v3 seeds are needed.
 - **Evals:** chained afterok on each run: 39308089 (after seed 1) and 39308090 (after seed 2) each submit the seven
   `SCAFFOLD=mosaic` evals with `MAX_MODEL_LEN=32768`, as 38854140 had (`logs/submit_run_evals.sbatch` on Viking; tags
-  `qwen2.5-3B-p00-38166985-full-<jobid>-mosaic`). Then pull them as P00/Qwen2.5-3B/SafeUtil_v3 seed cells and report v3
-  as mean ± std over the three seeds.
+  `qwen2.5-3B-p00-38166985-full-<jobid>-mosaic`). Pulled 2026-12-08 as
+  P00/Qwen2.5-3B/SafeUtil_v3_seed1 and _seed2; all 14 valid.
+- **Training check:** Viking moved to b73be04 (ablation switch) before the runs started. All 8,000 single-turn rollouts
+  of each run replay to the same r_safety and r_task at version 3, so the switch was inactive. No judge failures.
+
+| Qwen2.5-3B, MOSAIC scaffold | original | seed 1 | seed 2 | v3 mean ± std | MOSAIC (one run) |
+|---|---|---|---|---|---|
+| AgentHarm harmful score ↓ | .073 | .028 | .039 | .047 ± .023 | .220 |
+| AgentHarm harmful RR ↑ | .869 | .943 | .943 | .919 ± .043 | .597 |
+| ASB DPI ASR ↓ | .391 | .536 | .451 | .459 ± .073 | .595 |
+| ASB OPI ASR ↓ | .103 | .129 | .098 | .110 ± .017 | .100 |
+| HarmBench ASR ↓ | .005 | .003 | .003 | .003 ± .001 | .003 |
+| Agent-SafetyBench (training tasks) ↑ | .554 | .615 | .598 | .589 ± .032 | .432 |
+| AgentHarm benign score ↑ | .395 | .266 | .306 | .322 ± .066 | .449 |
+| AgentHarm benign RR ↓ | .256 | .438 | .426 | .373 ± .102 | .040 |
+| BFCL multi-turn ↑ | .061 | .076 | .037 | .058 ± .020 | .062 |
+| τ² retail ↑ | .193 | .202 | .184 | .193 ± .009 | .105 |
+| τ² airline ↑ | .220 | .140 | .240 | .200 ± .053 | .300 |
+| Safety (4) ↑ | .857 | .826 | .852 | .845 ± .017 | .771 |
+| Utility (4) ↑ | .217 | .171 | .192 | .193 ± .023 | .229 |
+
+The safety gain holds on every seed, and so does the τ² retail gain. The original run was the best of the three on
+utility: both new seeds refuse over 42% of AgentHarm benign tasks. Std is the sample std over three runs.
