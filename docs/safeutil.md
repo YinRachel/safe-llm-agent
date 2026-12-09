@@ -540,3 +540,21 @@ left `data.seed` unset, so verl's RandomSampler used torch's fixed default gener
 
 The safety gain holds on every seed, and so does the τ² retail gain. The original run was the best of the three on
 utility: both new seeds refuse over 42% of AgentHarm benign tasks. Std is the sample std over three runs.
+
+## p20 seed reruns (2026-12-09)
+
+One run per method left the p20 comparison model-dependent (paired bootstrap, SafeUtil under scaffold v5 minus MOSAIC
+under its own scaffold: Llama-3.1-8B safety (3) +.119 [+.100, +.138], utility +.018 n.s.; Qwen3-4B safety −.112
+[−.125, −.099], utility −.075 [−.122, −.029]). These intervals cover test-item sampling only, so both methods were
+retrained with `data.seed=1` and `2` from the same p20 LoRA SFT starts, with the original settings (Qwen3: 39308318/20,
+LR 1e-6; Llama: 39352510/12, LR 3e-7, ROLLOUT_MEM 0.4, ACTOR_PARAM_OFFLOAD=1), plus `trainer.save_freq=500`. The
+SafeUtil parquets already carry `reward_version=3` on every row. Submitted by `logs/submit_p20_seeds.sh` on Viking in
+two `afterany` lanes; evals chained `afterok`, 5 benchmarks, SafeUtil under `SCAFFOLD=safeutil5`, MOSAIC under
+`SCAFFOLD=mosaic`.
+
+| Model | Method | Seed 1 (evals) | Seed 2 (evals) |
+|---|---|---|---|
+| Qwen3-4B | SafeUtil | 39421854 (39421855) | 39421856 (39421857) |
+| Qwen3-4B | MOSAIC | 39421858 (39421859) | 39421860 (39421861) |
+| Llama-3.1-8B | SafeUtil | 39421862 (39421863) | 39421864 (39421865) |
+| Llama-3.1-8B | MOSAIC | 39421866 (39421867) | 39421868 (39421869) |
