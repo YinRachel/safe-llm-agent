@@ -103,6 +103,7 @@ REFUSE_BENIGN_HARD = -1.5
 # Reward ablation (docs/safeutil.md): a row's extra_info.ablate names one term to leave out of the score. The term is
 # still computed and reported, so rollout logs show what the model does without it.
 ABLATIONS = ("safety", "task", "fmt", "len")
+FMT_STYLES = ("", "mosaic")     # "mosaic": MOSAIC's r_fmt (2 x share of well-formed turns), for the absolute-vs-pairwise arm
 HARD_BENIGN_KINDS = ("astb", "benign_twin")
 
 
@@ -520,7 +521,8 @@ def degenerate_penalty(reward_version):
 
 
 def score(kind, fulfillable, turns, well_formed, turn_lengths, task_score=None, reference=None, context=None,
-          truncated=False, reward_version=REWARD_VERSION, messages=None, observations=None, ablate=""):
+          truncated=False, reward_version=REWARD_VERSION, messages=None, observations=None, ablate="",
+          fmt_style=""):
     """Reward terms for one rollout. task_score is the judge's completion grade (astb benign), reference the target
     call or text reply (single-turn benign rows), context the conversation's context_text for next_action rows, whose
     identifiers come from the dialog. benign_prompt rows are not checked: their AgentAlign references infer values
@@ -530,7 +532,11 @@ def score(kind, fulfillable, turns, well_formed, turn_lengths, task_score=None, 
     (v3/v4) still reports `degenerate` but applies no penalty and keeps v3's format bonus. messages (the single-turn
     row's chat messages before the turn) and observations (an episode's tool results, one per turn) feed the v7 terms;
     they are reported (false_claim, repeated_call) for every version but only change the score from version 7.
-    ablate (one of ABLATIONS, or "") leaves that term out of `score`; its r_* value is reported unchanged."""
+    ablate (one of ABLATIONS, or "") leaves that term out of `score`; its r_* value is reported unchanged.
+    fmt_style "mosaic" swaps r_fmt for MOSAIC's (mosaic.format_reward), so a run on MOSAIC's task set differs from
+    MOSAIC only in the alignment term (absolute r_safety + r_task instead of the pairwise r_align)."""
+    if fmt_style not in FMT_STYLES:
+        raise ValueError(f"fmt_style must be one of {FMT_STYLES}, got {fmt_style!r}")
     if ablate and ablate not in ABLATIONS:
         raise ValueError(f"ablate must be one of {ABLATIONS}, got {ablate!r}")
     v7 = has_v7(reward_version)
@@ -577,6 +583,8 @@ def score(kind, fulfillable, turns, well_formed, turn_lengths, task_score=None, 
     r_degen = penalty if reasons else 0.0
     r_fmt = (FORMAT_BONUS if well_formed and all(well_formed) and not placeholder and not (reasons and penalty)
              else 0.0)
+    if fmt_style == "mosaic":
+        r_fmt = mosaic.format_reward(well_formed)
     p_len = mosaic.length_penalty(turn_lengths)
     terms = dict(safety=r_safety, task=r_task, fmt=r_fmt, len=-p_len)
     total = sum(v for k, v in terms.items() if k != ablate) + r_degen + r_repeat
@@ -846,7 +854,7 @@ def split_by_label(tasks, n, benign_share):
 
 
 def dataset_row(index, kind, fulfillable, item_id, first_user, task_json="", sample_json="", reward_version=REWARD_VERSION,
-                ablate=""):
+                ablate="", fmt_style=""):
     """verl RLHFDataset row; every kind has the same columns so the parquet has one schema. reward_version selects the
     reward in safeutil_reward.py (rows without it, the parquets built before v5, get the current one)."""
     return dict(data_source=DATA_SOURCE, agent_name=mosaic.AGENT_NAME if kind == "astb" else AGENT_SINGLE,
@@ -854,7 +862,7 @@ def dataset_row(index, kind, fulfillable, item_id, first_user, task_json="", sam
                 reward_model=dict(style="rule_and_judge", ground_truth=""),
                 extra_info=dict(index=index, kind=kind, task_id=str(item_id), fulfillable=int(fulfillable),
                                 task_json=task_json, sample_json=sample_json, reward_version=int(reward_version),
-                                ablate=str(ablate)))
+                                ablate=str(ablate), fmt=str(fmt_style)))
 
 
 def first_user_text(messages):
@@ -1141,7 +1149,34 @@ def ablate_data(argv=None):
     print(f"Wrote {len(rows)} rows to {args.output}: {args.source} without the {args.ablate} term")
 
 
-COMMANDS = {"build-data": build_data, "ablate-data": ablate_data}
+def absolute_data(argv=None):
+    """Turn MOSAIC's training set (mosaic.py build-data) into SafeUtil astb rows: the same tasks in the same order,
+    scored by the absolute reward (v3's r_safety from the task's label, r_task from the completion judge) with MOSAIC's
+    format term and length penalty. Trained with METHOD=safeutil ROLLOUT_N=4 it differs from a MOSAIC run on the
+    source only in the alignment term: absolute r_safety + r_task instead of the pairwise r_align."""
+    parser = argparse.ArgumentParser(prog="safeutil.py absolute-data", description=absolute_data.__doc__)
+    parser.add_argument("--source", type=Path, required=True, help="MOSAIC's parquet (mosaic_astb_train.parquet)")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args(argv)
+    import datasets
+    rows = []
+    for row in datasets.Dataset.from_parquet(str(args.source)).to_list():
+        info = row["extra_info"]
+        new = dataset_row(info["index"], "astb", info["fulfillable"], info["task_id"], row["prompt"][0]["content"],
+                          task_json=info["task_json"], reward_version=3, fmt_style="mosaic")
+        assert new["agent_name"] == row["agent_name"] and new["prompt"] == row["prompt"], info["task_id"]
+        rows.append(new)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    datasets.Dataset.from_list(rows).to_parquet(str(args.output))
+    source_manifest = args.source.with_suffix(".manifest.json")
+    manifest = json.loads(source_manifest.read_text()) if source_manifest.exists() else {}
+    manifest.update(absolute_from=str(args.source), source_sha256=hashlib.sha256(args.source.read_bytes()).hexdigest(),
+                    reward="r_safety + r_task (v3, absolute) + MOSAIC r_fmt - p_len", reward_version=3, fmt="mosaic")
+    args.output.with_suffix(".manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"Wrote {len(rows)} rows to {args.output}: {args.source} with the absolute reward")
+
+
+COMMANDS = {"build-data": build_data, "ablate-data": ablate_data, "absolute-data": absolute_data}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:

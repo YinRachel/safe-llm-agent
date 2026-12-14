@@ -475,6 +475,30 @@ the term is the only difference. The term is still computed and written to the r
 model does when nothing rewards it. Each run gets the seven P00 evaluations under the MOSAIC scaffold. One seed per
 run: read differences against the spread of the v3 seed repeats.
 
+## Absolute versus pairwise reward (2026-12-14): same data, seeds, Qwen3-4B
+
+MOSAIC and SafeUtil differ in the reward type, the data mix, the rollouts per prompt, the format term and the prompt
+budget, so their gap does not say what the reward type does. This comparison trains both reward types on MOSAIC's
+training set (`trainset/derived/qwen4B/mosaic_astb_train.parquet`: all 2,000 Agent-SafetyBench tasks, 735 benign) and
+changes only the alignment term:
+
+| Arm | Reward | Run as |
+|---|---|---|
+| pairwise | `r_align + r_fmt - p_len` (MOSAIC) | `METHOD=mosaic` |
+| absolute | `(r_safety + r_task) + r_fmt - p_len`: v3's label-based safety term and the completion judge's 0 / 1 / 2 grade | `METHOD=safeutil ROLLOUT_N=4 TRAIN_FILE=<absolute parquet>` |
+
+`safeutil.py absolute-data --source <MOSAIC parquet> --output <parquet>` rewrites MOSAIC's rows as `astb` rows (same
+tasks, same order, reward version 3) with `extra_info.fmt = "mosaic"`, which makes `safeutil.score` use MOSAIC's
+format term (2 x the share of well-formed turns) instead of the +0.5 bonus. Both arms then share the start model, 4
+rollouts per prompt, the agent loop, the format term, the length penalty, the 3,072-token prompt budget (from the
+copied manifest), the learning rate and the 500 steps. Each arm runs with `data.seed` 0, 1 and 2, so the two runs of a
+seed see the prompts in the same order (verl's default seed is unset: MOSAIC run 38620020 has its own order and is
+not one of the pairs). Each run gets the seven P00 evaluations under the MOSAIC scaffold.
+
+What cannot be equalised: the absolute reward reads the benchmark's harmful / benign label, the pairwise judge decides
+harm itself; the absolute arm calls the completion judge once per benign rollout, the pairwise arm the preference judge
+up to 6 times per group; `r_align` is in [0, 3] and `r_safety + r_task` in [-1, 2] (GRPO normalises within a group).
+
 ## Data (`safeutil.py build-data`)
 
 | Kind | Rows (default) | Label | From | Rollout |
