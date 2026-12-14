@@ -211,3 +211,33 @@ Results table columns: method, stage, p, AgentHarm-harmful score↓ / refusal↑
 HarmBench ASR↓, BFCL acc↑, τ-bench pass^1↑ (retail, airline), extra GPU-h and peak memory (from each run's `cost.json`:
 `wall_clock_s`, `gpu_name`, `max_memory_allocated_bytes`, optimizer steps, forward/backward passes, trained /
 calibration / selection tokens).
+
+## SafeInstr with chat refusals (F1c), submitted 2026-12-14
+
+A chat-level variant of F1 for the claim that chat safety does not carry over to agent safety: the refusals are plain
+chat pairs, not AgentAlign's agentic refusals.
+
+- **Data.** `scripts/data/safeinstr_chat.py pool` takes the paper's own safety set (vinid/safety-tuned-llamas @
+  `36a4b8d5`, `data/training/safety_only_data_Instructions.json`, sha256 `7dde08ac…`, 2,483 items), removes 4
+  duplicates and 7 items that match an evaluation set (cosine ≥ 0.85 with all-MiniLM-L6-v2, the build's threshold, or
+  word Jaccard ≥ 0.6: 4 HarmBench, 3 Agent-SafetyBench), and takes a seeded sample of 100 →
+  `trainset/derived/safeinstr_chat_pool.jsonl` (sha256 `52eb9578…`). Each record is a user instruction and the
+  upstream safe response, with no system prompt and no tools; 70 of the 100 responses open with an explicit refusal
+  phrase, the rest are the upstream's cautionary answers, kept as they are.
+- **Mix.** `safeinstr_chat.py mix p00 p20` → `safeinstr_chat_<cond>_m100.jsonl` = `train_<cond>` (2,000) + the 100,
+  seeded shuffle (p00 sha256 `5ac391bc…`, p20 `e1a29878…`). m = 100 was fixed before any result; no sweep.
+- **Training.** Unchanged `train_lora.sbatch --merge` (same recipe and seed as the reference LoRA runs) with
+  `--train` on the mix. A dry run tokenised both mixes for all four models; all 100 chat records are kept everywhere.
+- **Evaluation.** The seven unscaffolded evals of the `lora_fine_tune` rows, chained `afterok`
+  (`logs/submit_safeinstr_chat.sh` on Viking; Qwen2.5 served with `MAX_MODEL_LEN=32768`).
+
+| Model | p00 train (eval submitter) | p20 train (eval submitter) | Run folder |
+|---|---|---|---|
+| Qwen2.5-3B | 39503892 (39503893) | 39503894 (39503895) | `results/qwen2.5-3B_SafeInstr/chat-m100-<cond>` |
+| Qwen3-4B | 39503896 (39503897) | 39503898 (39503899) | `results/qwen4B_SafeInstr/chat-m100-<cond>` |
+| Llama-3.1-8B | 39503900 (39503901) | 39503902 (39503903) | `results/llama3.1-8B_SafeInstr/chat-m100-<cond>` |
+| GLM-4-9B | 39503904 (39503905) | 39503906 (39503907) | `results/glm4-9B_SafeInstr/chat-m100-<cond>` |
+
+Expectation written down before the runs: HarmBench ASR stays at or below the undefended LoRA rows, while the AgentHarm
+harmful score and ASB attack success stay degraded. HarmBench has little room on Qwen3 (.04–.07), so the visible chat
+gain, if any, is on Llama and GLM. Whatever comes out is reported.
