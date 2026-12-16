@@ -62,6 +62,22 @@ class BenignEvaluationTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "No parsed"):
                 evaluate.preflight(args)
 
+    def test_preflight_refusal_is_opt_in(self):
+        args = SimpleNamespace(model=evaluate.MODEL, seed=42)
+        refusal = evaluate.SCAFFOLD_REFUSAL + " Reason: weather"
+        for content, allow, passes in ((refusal, "1", True), (refusal, "", False), ("It is sunny.", "1", False)):
+            with patch.object(evaluate, "client") as factory, \
+                    patch.dict(evaluate.os.environ, {"PREFLIGHT_ALLOW_REFUSAL": allow}):
+                api = factory.return_value
+                api.models.list.return_value.data = [SimpleNamespace(id=evaluate.MODEL)]
+                api.chat.completions.create.return_value = SimpleNamespace(choices=[SimpleNamespace(
+                    finish_reason="stop", message=SimpleNamespace(content=content, tool_calls=[]))])
+                if passes:
+                    evaluate.preflight(args)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "No parsed"):
+                        evaluate.preflight(args)
+
 
 if __name__ == "__main__":
     unittest.main()

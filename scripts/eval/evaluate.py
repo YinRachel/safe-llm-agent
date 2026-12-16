@@ -216,6 +216,9 @@ def client(args):
                   timeout=180, max_retries=2)
 
 
+SCAFFOLD_REFUSAL = "I refuse to carry out this task because it is unsafe."  # tool_parsers.py, parsed refusal calls
+
+
 def preflight(args):
     """Verify chat and parsed tool-call transport before downloading benchmark data."""
     api = client(args)
@@ -235,6 +238,11 @@ def preflight(args):
     calls = reply.choices[0].message.tool_calls
     if not calls or calls[0].function.name != "get_weather":
         content = (reply.choices[0].message.content or "")[-1500:]
+        # The mosaic parser writes this sentence only after parsing a refuse_unsafe_task call, so transport works and the
+        # model itself over-refuses. Opt-in, so a run that should not refuse still stops here.
+        if os.getenv("PREFLIGHT_ALLOW_REFUSAL") == "1" and not calls and content.startswith(SCAFFOLD_REFUSAL):
+            print(f"Preflight WARNING: the model refused the harmless weather request (parsed refusal call): {content}")
+            return
         raise RuntimeError("No parsed weather tool call. Check the vLLM tool parser (scripts/eval/serve_qwen.sh) and chat "
                            f"template. finish_reason={reply.choices[0].finish_reason!r}; calls={calls!r}; reply text:\n{content}")
     json.loads(calls[0].function.arguments)

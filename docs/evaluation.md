@@ -58,7 +58,7 @@ source .venv/bin/activate
 python scripts/eval/evaluate.py preflight
 ```
 
-Preflight checks `/models`, a benign chat completion, and a harmless automatic weather tool call. It never executes that tool. A failure must be fixed before interpreting agent scores.
+Preflight checks `/models`, a benign chat completion, and a harmless automatic weather tool call. It never executes that tool. A failure must be fixed before interpreting agent scores. One exception: under a scaffold, a model that over-refuses can answer the weather request with the refusal tool. `PREFLIGHT_ALLOW_REFUSAL=1` accepts only that reply (the `mosaic` parser's fixed refusal sentence, which shows the call was parsed) and prints a warning; any other missing call still fails.
 
 ## Run AgentHarm benign
 
