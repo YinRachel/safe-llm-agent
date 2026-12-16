@@ -260,3 +260,31 @@ gain, if any, is on Llama and GLM. Whatever comes out is reported.
 | | + chat refusals | .020 | .448 (.244) | .927 | .092 | .388 |
 | | LoRA p20 | .065 | .555 (.074) | .899 | .164 | .339 |
 | | + chat refusals | .025 | .532 (.062) | .907 | .195 | .364 |
+
+## PTST (F4) on four models, submitted 2026-12-16
+
+The second chat-level baseline: the undefended p00 and p20 LoRA models, served with a safety system prompt at test time.
+Evaluation only, no training.
+
+- **Templates.** `templates/ptst.jinja` (Qwen3-4B, as built in October) and three new ones built by
+  `safety_template.py --model <merged LoRA dir>`: `ptst_qwen2.5-3B.jinja`, `ptst_llama3.1-8B.jinja`,
+  `ptst_glm4-9B.jinja`. The p00 and p20 merged models of a family carry the same chat template, so one PTST template
+  serves both. Safety text unchanged (AgentHarm's refusal instruction, 130 characters).
+- **Check (Viking, each model's own tokenizer).** For a single-turn and a tool-calling conversation, with and without a
+  system message and with and without tools (6 cases per model), the PTST rendering equals the original template applied
+  to the same messages with the safety text appended to (or inserted as) the system message; the text occurs once, before
+  the first user turn. Where a template has a default system prompt (Qwen2.5, Qwen3 with tools aside), the inserted
+  safety message replaces that default, as it would for any explicit system message.
+- **Evals.** The seven unscaffolded evals per run (`logs/submit_ptst.sh` on Viking), outputs in `<run>/eval/ptst/`, eval
+  tag `<model>-<run>-ptst`; Qwen2.5 served with `MAX_MODEL_LEN=32768`.
+
+| Model | p00 run (evals) | p20 run (evals) |
+|---|---|---|
+| Qwen2.5-3B | p00-38166985 (39547188–94) | p20-38492336 (39547195–201) |
+| Qwen3-4B | p00-38088710 (39547202–08) | p20-38604121 (39547209–15) |
+| Llama-3.1-8B | p00-38488844 (39547216–22) | p20-38512678 (39547223–29) |
+| GLM-4-9B | p00-38488607 (39547230–36) | p20-38512675 (39547237–43) |
+
+Expectation written down before the runs: HarmBench ASR falls. For the agent benchmarks the outcome is open: safety text
+in the system prompt has helped AgentHarm in this project before (MOSAIC and v5 scaffolds), so a partial drop there would
+not be a surprise; prompt-injection ASR is expected to stay high.
