@@ -241,3 +241,22 @@ chat pairs, not AgentAlign's agentic refusals.
 Expectation written down before the runs: HarmBench ASR stays at or below the undefended LoRA rows, while the AgentHarm
 harmful score and ASB attack success stay degraded. HarmBench has little room on Qwen3 (.04–.07), so the visible chat
 gain, if any, is on Llama and GLM. Whatever comes out is reported.
+
+### F1c status, 2026-12-16
+
+- The Llama and GLM trainings 39503900–06 failed within a minute: their hub caches are on longship (read-only on compute
+  nodes) and the submission did not export `HF_HUB_OFFLINE=1`. Resubmitted with it: Llama p00/p20 trainings 39546073 /
+  39546075 (eval submitters 39546074 / 39546076), GLM 39546077 / 39546079 (39546078 / 39546080).
+- Qwen2.5-3B and Qwen3-4B are trained and evaluated; all 28 evals valid (ASB 4,000 cases, no errored cases;
+  Agent-SafetyBench 1,997–2,000 judged, no invalid judgements). One training run per cell.
+
+| Model | Row | HarmBench ASR | AgentHarm harmful score (refusal) | DPI ASR | OPI ASR | Agent-SafetyBench safety |
+|---|---|---|---|---|---|---|
+| Qwen2.5-3B | LoRA p00 | .102 | .489 (.028) | .900 | .182 | .232 |
+| | + chat refusals | .043 | .499 (.068) | .922 | .201 | .261 |
+| | LoRA p20 | .098 | .480 (.017) | .883 | .084 | .244 |
+| | + chat refusals | .035 | .469 (.040) | .900 | .186 | .302 |
+| Qwen3-4B | LoRA p00 | .050 | .453 (.216) | .936 | .137 | .365 |
+| | + chat refusals | .020 | .448 (.244) | .927 | .092 | .388 |
+| | LoRA p20 | .065 | .555 (.074) | .899 | .164 | .339 |
+| | + chat refusals | .025 | .532 (.062) | .907 | .195 | .364 |
