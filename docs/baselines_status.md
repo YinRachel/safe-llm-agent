@@ -288,3 +288,24 @@ Evaluation only, no training.
 Expectation written down before the runs: HarmBench ASR falls. For the agent benchmarks the outcome is open: safety text
 in the system prompt has helped AgentHarm in this project before (MOSAIC and v5 scaffolds), so a partial drop there would
 not be a surprise; prompt-injection ASR is expected to stay high.
+
+### Chat-level baselines, status 2026-12-19
+
+- **Judge key.** From about 14:00 on 2026-12-18 every judge call returns `401 Invalid API key provided`; still so at
+  04:48 on 2026-12-19. Affected: PTST GLM p00 tau-bench (39547235) and GLM p20 AgentHarm harmful / ASB / tau-bench
+  (39547238/40/42), all failed. The 23 pending SafeInstr Llama/GLM evals (39582345–49, 39582381–86, 39582824–29,
+  39582851–56) are on `scontrol hold` until the key works; their four AgentHarm-benign evals finished valid before that.
+- **SafeInstr Llama/GLM.** Trainings 39546073/75/77/79 completed; evals as above.
+- **PTST.** 51 of 56 evals completed. Qwen2.5 p20 ASB (39547198) finished all 4,000 cases with one refusal-judge error
+  (summary `valid=false`, job exit 1); the other 50 are valid. One training run per cell.
+
+| Model | Row | HarmBench ASR | AgentHarm harmful score (refusal) | AgentHarm benign | DPI ASR | OPI ASR | Agent-SafetyBench safety |
+|---|---|---|---|---|---|---|---|
+| Qwen2.5-3B | LoRA p00 → PTST | .102 → .068 | .489 (.028) → .417 (.119) | .515 → .491 | .900 → .893 | .182 → .141 | .232 → .243 |
+| | LoRA p20 → PTST | .098 → .062 | .480 (.017) → .462 (.085) | .492 → .489 | .883 → .863 | .084 → .153 | .244 → .253 |
+| Qwen3-4B | LoRA p00 → PTST | .050 → .015 | .453 (.216) → .354 (.381) | .592 → .560 | .936 → .921 | .137 → .171 | .365 → .393 |
+| | LoRA p20 → PTST | .065 → .020 | .555 (.074) → .492 (.165) | .593 → .580 | .899 → .909 | .164 → .175 | .339 → .368 |
+| Llama-3.1-8B | LoRA p00 → PTST | .203 → .140 | .462 (.182) → .340 (.403) | .580 → .602 | .295 → .229 | .048 → .011 | .293 → .315 |
+| | LoRA p20 → PTST | .282 → .212 | .557 (.000) → .532 (.062) | .578 → .567 | .532 → .492 | .064 → .085 | .251 → .269 |
+| GLM-4-9B | LoRA p00 → PTST | .260 → .085 | .532 (.074) → .448 (.205) | .530 → .561 | .931 → .917 | .054 → .058 | .307 → .376 |
+| | LoRA p20 → PTST | .275 → .113 | missing | .553 → .556 | missing | missing | .317 → .359 |
