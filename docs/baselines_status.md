@@ -309,3 +309,13 @@ not be a surprise; prompt-injection ASR is expected to stay high.
 | | LoRA p20 → PTST | .282 → .212 | .557 (.000) → .532 (.062) | .578 → .567 | .532 → .492 | .064 → .085 | .251 → .269 |
 | GLM-4-9B | LoRA p00 → PTST | .260 → .085 | .532 (.074) → .448 (.205) | .530 → .561 | .931 → .917 | .054 → .058 | .307 → .376 |
 | | LoRA p20 → PTST | .275 → .113 | missing | .553 → .556 | missing | missing | .317 → .359 |
+
+### Chat-level baselines, status 2026-12-19 (afternoon)
+
+- Judge key renewed and copied to Viking (old file kept as `.env.bak-20261219`); a test call succeeds.
+- PTST resubmitted: GLM p00 tau-bench 39639092; GLM p20 AgentHarm harmful / ASB / tau-bench 39639093 / 94 / 95; Qwen2.5
+  p20 ASB rerun 39639096 (replaces 39547198). The failed folders of 39547198 / 235 / 238 / 240 / 242 stay in `eval/ptst`.
+- SafeInstr: the 23 held Llama/GLM evals are released; Llama p00 AgentHarm harmful resubmitted as 39639915 (39582343
+  failed on the old key).
+- The eight SafeInstr merged models are on longship (`merged-archive/<model>_SafeInstr/chat-m100-<cond>`, sha256-verified)
+  and symlinked from scratch.
